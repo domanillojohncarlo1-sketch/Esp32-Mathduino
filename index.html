@@ -1,0 +1,751 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#FFFFFF">
+<title>MathDuino</title>
+<style>
+:root{
+  --bg:#F6F6F9;
+  --card:#FFFFFF;
+  --ink:#14142B;
+  --muted:#6B6B85;
+  --line:#E4E4EC;
+  --pink:#D81B72;
+  --pink-dark:#A80E56;
+  --ok:#157F44;
+  --bad:#A80F55;
+  --sun:#FFC93C;
+}
+*{box-sizing:border-box}
+html{height:100%}
+body{
+  margin:0;min-height:100%;
+  background:var(--bg);color:var(--ink);
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  -webkit-font-smoothing:antialiased;
+  -webkit-tap-highlight-color:transparent;
+}
+.hidden{display:none!important}
+main{max-width:560px;margin:0 auto;padding:0 16px calc(84px + env(safe-area-inset-bottom))}
+
+/* top bar */
+.bar{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  max-width:560px;margin:0 auto;padding:calc(14px + env(safe-area-inset-top)) 16px 12px;
+}
+.brand{font-size:17px;font-weight:800;letter-spacing:-.2px}
+.brand b{color:var(--pink);font-weight:800}
+.bal{display:inline-flex;align-items:center;gap:5px;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:14px;font-weight:700}
+.bal i{font-style:normal;color:var(--pink)}
+
+/* views */
+.view{padding-top:6px}
+h1{margin:0 0 4px;font-size:26px;font-weight:800;letter-spacing:-.6px;line-height:1.15}
+h2.h{margin:26px 0 10px;font-size:13px;font-weight:800;letter-spacing:.7px;text-transform:uppercase;color:var(--muted)}
+.sub{margin:0 0 16px;color:var(--muted);font-size:14px;line-height:1.45}
+.note{margin:6px 0 0;color:var(--muted);font-size:12.5px;line-height:1.45}
+.err{margin:8px 0 0;color:var(--bad);font-size:13px;font-weight:600}
+
+/* stats */
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:16px 0 12px}
+.stats div{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 10px;text-align:center}
+.stats b{display:block;font-size:22px;font-weight:800;letter-spacing:-.5px}
+.stats span{display:block;margin-top:2px;font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;font-weight:700}
+.track{position:relative;height:8px;border-radius:999px;background:#E9E9F0;overflow:hidden}
+.track i{display:block;height:100%;width:0;border-radius:999px;background:var(--pink);transition:width .4s ease}
+.centered{text-align:center}
+
+/* segmented difficulty */
+.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.seg button{
+  appearance:none;font:inherit;font-size:14px;font-weight:700;padding:12px 6px;
+  background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:12px;cursor:pointer;
+}
+.seg button.on{background:var(--ink);border-color:var(--ink);color:#fff}
+.seg button:disabled{opacity:.45;cursor:default}
+
+/* quiz */
+.quiz{margin-top:18px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px}
+.q-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.tag{font-size:11px;font-weight:800;letter-spacing:.6px;text-transform:uppercase;color:var(--muted)}
+.q{margin:10px 0 0;text-align:center;font-size:26px;font-weight:800;letter-spacing:-.5px}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.tile{display:flex;align-items:center;gap:9px;padding:12px;border:1px solid var(--line);border-radius:12px;background:#FCFCFE}
+.tile .k{display:grid;place-items:center;width:22px;height:22px;border-radius:7px;background:var(--sun);color:#3B2A00;font-size:11px;font-weight:800;flex:none}
+.tile .v{font-size:19px;font-weight:800}
+.tile.right{background:var(--ok);border-color:var(--ok);color:#fff}
+.tile.right .k{background:#fff;color:var(--ok)}
+.tile.wrong{background:var(--bad);border-color:var(--bad);color:#fff}
+.tile.wrong .k{background:#fff;color:var(--bad)}
+.quiz[data-phase="off"] .tiles{display:none}
+
+/* buttons */
+button{font-family:inherit}
+.primary{
+  appearance:none;border:0;background:var(--pink);color:#fff;font-size:15px;font-weight:800;
+  padding:13px 16px;border-radius:12px;cursor:pointer;width:100%;
+}
+.primary:active{background:var(--pink-dark)}
+.primary.small{width:auto;padding:9px 14px;font-size:13px;border-radius:10px}
+.primary:disabled{background:#D6D6E0;color:#8B8BA0;cursor:default}
+.ghost{
+  appearance:none;background:transparent;border:1px solid var(--line);color:var(--ink);
+  font-size:14px;font-weight:700;padding:11px 14px;border-radius:12px;cursor:pointer;width:100%;
+}
+.row{display:flex;gap:8px;margin-top:14px}
+.row .ghost,.row .primary{width:auto;flex:1}
+
+/* shop */
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.item{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px;display:flex;flex-direction:column}
+.media{position:relative;display:grid;place-items:center;height:86px;border-radius:12px;background:#F1F1F6;overflow:hidden}
+.media .ic{font-size:40px;line-height:1}
+.media img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.item h3{margin:10px 0 2px;font-size:15px;font-weight:800;letter-spacing:-.2px}
+.item .desc{margin:0;color:var(--muted);font-size:12.5px;line-height:1.4;min-height:34px}
+.buy{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px}
+.price{font-size:14px;font-weight:800}
+.stock{font-size:11.5px;color:var(--muted);margin-top:6px}
+
+/* admin */
+.field{display:block;margin-bottom:10px;font-size:12px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;color:var(--muted)}
+.field input{
+  display:block;width:100%;margin-top:5px;padding:11px 12px;font:inherit;font-size:15px;font-weight:500;
+  text-transform:none;letter-spacing:0;color:var(--ink);background:var(--card);
+  border:1px solid var(--line);border-radius:11px;
+}
+.field input:focus{outline:2px solid var(--pink);outline-offset:1px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.list{display:flex;flex-direction:column;gap:8px}
+.person{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:11px 12px}
+.person .who{font-size:14px;font-weight:800}
+.person .meta{font-size:12px;color:var(--muted);margin-top:2px}
+.person button{flex:none}
+.log{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.log li{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 11px;font-size:12.5px;color:var(--muted)}
+.log li b{color:var(--ink);font-weight:700}
+
+/* tabs */
+.tabs{
+  position:fixed;left:0;right:0;bottom:0;display:flex;justify-content:center;gap:4px;
+  background:rgba(255,255,255,.96);border-top:1px solid var(--line);
+  padding:8px 12px calc(8px + env(safe-area-inset-bottom));backdrop-filter:blur(6px);
+}
+.tabs button{
+  appearance:none;border:0;background:transparent;color:var(--muted);
+  font-size:12.5px;font-weight:800;letter-spacing:.3px;padding:8px 16px;border-radius:10px;cursor:pointer;
+}
+.tabs button.on{color:var(--pink);background:#FDF0F6}
+</style>
+</head>
+<body>
+<header class="bar">
+  <span class="brand">Math<b>Duino</b></span>
+  <span class="bal"><i>&#9733;</i><b id="bal">0</b></span>
+</header>
+
+<main>
+  <!-- HOME -->
+  <section class="view" id="v-home">
+    <p class="sub" id="state-line">Tap your card</p>
+    <h1 id="hello">Tap your card</h1>
+    <p class="sub" id="sub">Hold your card on the reader to start.</p>
+
+    <div class="stats">
+      <div><b id="s-bottles">&ndash;</b><span>Bottles</span></div>
+      <div><b id="s-stars">&ndash;</b><span>Stars</span></div>
+      <div><b id="s-left">&ndash;</b><span>To goal</span></div>
+    </div>
+    <div class="track"><i id="fill"></i></div>
+    <p class="note" id="goal-line">Goal: 50 bottles</p>
+
+    <h2 class="h">Difficulty</h2>
+    <div class="seg" id="seg">
+      <button type="button" data-lvl="easy">Easy</button>
+      <button type="button" data-lvl="average">Average</button>
+      <button type="button" data-lvl="difficult">Difficult</button>
+    </div>
+    <p class="note" id="lvl-note">Easy: numbers up to 10, 5 stars.</p>
+
+    <section class="quiz" id="quiz" data-phase="off" hidden>
+      <div class="q-head"><span class="tag">Math question</span><span class="tag" id="q-timer"></span></div>
+      <p class="q" id="q-text">Press START</p>
+      <div class="tiles" id="q-tiles">
+        <div class="tile"><span class="k">A</span><span class="v">&ndash;</span></div>
+        <div class="tile"><span class="k">B</span><span class="v">&ndash;</span></div>
+        <div class="tile"><span class="k">C</span><span class="v">&ndash;</span></div>
+        <div class="tile"><span class="k">D</span><span class="v">&ndash;</span></div>
+      </div>
+      <p class="note" id="q-msg">Press START on the kiosk.</p>
+    </section>
+
+    <div class="row">
+      <button class="ghost" id="btn-out" hidden>Log out</button>
+      <button class="ghost" id="btn-drop" hidden>Drop bottle</button>
+    </div>
+  </section>
+
+  <!-- SHOP -->
+  <section class="view" id="v-shop" hidden>
+    <h1>Shop</h1>
+    <p class="sub" id="shop-sub">Spend your stars.</p>
+    <div class="grid" id="products"></div>
+  </section>
+
+  <!-- ADMIN -->
+  <section class="view" id="v-admin" hidden>
+    <h1>Admin</h1>
+
+    <div id="gate">
+      <p class="sub">Enter the admin PIN.</p>
+      <label class="field">PIN<input id="pin" type="password" inputmode="numeric" autocomplete="off"></label>
+      <button class="primary" id="btn-pin">Unlock</button>
+      <p class="err" id="pin-err" hidden>Wrong PIN.</p>
+    </div>
+
+    <div id="admin" hidden>
+      <h2 class="h">Users</h2>
+      <div class="list" id="users"></div>
+
+      <h2 class="h">Shop items</h2>
+      <div class="list" id="a-products"></div>
+
+      <h2 class="h" id="form-title">Add item</h2>
+      <form id="pform">
+        <label class="field">Title<input id="f-title" maxlength="20" required></label>
+        <label class="field">Description<input id="f-desc" maxlength="48"></label>
+        <div class="two">
+          <label class="field">Stars<input id="f-price" type="number" min="1" max="999" required></label>
+          <label class="field">Stock<input id="f-stock" type="number" min="0" max="99" value="5"></label>
+        </div>
+        <div class="two">
+          <label class="field">Icon<input id="f-icon" maxlength="4" value="&#127873;"></label>
+          <label class="field">Photo link<input id="f-url" maxlength="120"></label>
+        </div>
+        <input type="hidden" id="f-id" value="-1">
+        <div class="row">
+          <button class="primary" type="submit" id="f-save">Save item</button>
+          <button class="ghost" type="button" id="f-new">New item</button>
+        </div>
+        <p class="note" id="f-note"></p>
+      </form>
+
+      <h2 class="h">Activity log</h2>
+      <ul class="log" id="log"></ul>
+      <p class="note" id="log-note">The log holds the last 24 events. It clears when the board restarts.</p>
+    </div>
+  </section>
+</main>
+
+<nav class="tabs">
+  <button type="button" data-view="home" class="on">Home</button>
+  <button type="button" data-view="shop">Shop</button>
+  <button type="button" data-view="admin">Admin</button>
+</nav>
+
+<script>window.MATHDUINO_DEMO = true;</script>
+<script>
+(function(){
+  'use strict';
+  var $ = function(id){ return document.getElementById(id); };
+
+  var DEV = location.protocol === 'file:' || /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])$/.test(location.hostname);
+  var param = (location.search.match(/[?&]mock=([a-z]+)/) || [])[1] || '';
+  var MOCK = window.MATHDUINO_DEMO === true || DEV || param !== '' || /[?&]mock\b/.test(location.search);
+
+  var QUIZ_MS = 20000;
+  var LEVEL_TEXT = {
+    easy:      'Easy: numbers up to 10, 5 stars.',
+    average:   'Average: numbers up to 20 and times tables, 5 stars.',
+    difficult: 'Difficult: bigger sums and times tables, 10 stars.'
+  };
+
+  var S = null;                 // last /api/status
+  var shop = [];                // products
+  var view = 'home';
+  var pin = '';
+  var adminData = null;
+  var lastActive = false;
+  var lastQuizStars = null;
+
+  // ---------------------------------------------------------------- mock
+  var mock = {
+    active: false, name: 'Aira', bottles: 12, quizStars: 15, spent: 0, level: 'easy',
+    quiz: { phase: 'OFF', stars: 15 },
+    products: [
+      { id: 0, title: 'Sticker pack', desc: 'Six bottle stickers.', price: 30, stock: 8, icon: '\uD83C\uDFF7\uFE0F', url: '' },
+      { id: 1, title: 'Pencil set', desc: 'Two pencils and an eraser.', price: 60, stock: 4, icon: '\u270F\uFE0F', url: '' },
+      { id: 2, title: 'Chocolate bar', desc: 'One bar, given by the teacher.', price: 90, stock: 2, icon: '\uD83C\uDF6B', url: '' },
+      { id: 3, title: 'Notebook', desc: 'A5 notebook for maths.', price: 150, stock: 1, icon: '\uD83D\uDCD2', url: '' }
+    ],
+    users: [
+      { id: 0, name: 'Student One', bottles: 12, stars: 15, spent: 0 },
+      { id: 1, name: 'Admin', bottles: 3, stars: 5, spent: 30 }
+    ],
+    log: []
+  };
+
+  function mBalance(){ return mock.bottles * 10 + mock.quizStars - mock.spent; }
+
+  function mockLog(text){
+    mock.log.unshift({ t: 5, text: text });
+    if (mock.log.length > 24) mock.log.pop();
+  }
+
+  function mockApi(path, body){
+    var u = path.split('?')[0];
+    var q = {};
+    path.split('?')[1] && path.split('?')[1].split('&').forEach(function(kv){
+      var p = kv.split('='); q[p[0]] = decodeURIComponent(p[1] || '');
+    });
+    var f = body || {};
+
+    if (u === '/api/status') {
+      return {
+        state: mock.active ? 'GRANTED' : 'IDLE',
+        active: mock.active,
+        name: mock.active ? mock.name : '',
+        bottles: mock.active ? mock.bottles : 0,
+        stars: mock.active ? mock.bottles * 10 + mock.quizStars : 0,
+        balance: mock.active ? mBalance() : 0,
+        spent: mock.active ? mock.spent : 0,
+        per: 10, goal: 50,
+        remaining: mock.active ? Math.max(0, 50 - mock.bottles) : 50,
+        demo: true, uptime: 1234, level: mock.active ? mock.level : 'easy',
+        quiz: mock.quiz
+      };
+    }
+    if (u === '/api/level') {
+      mock.level = q.level || 'easy';
+      mock.quiz = { phase: 'OFF', stars: mock.quizStars };
+      return { ok: true, level: mock.level };
+    }
+    if (u === '/api/{mock}/shop' || u === '/api/shop') return mock.products;
+    if (u === '/api/claim') {
+      var idArg = (body && body.id !== undefined) ? body.id : q.id;
+      var p = mock.products.filter(function(x){ return String(x.id) === String(idArg); })[0];
+      if (!p) return { ok: false, error: 'Item not found' };
+      if (!mock.active) return { ok: false, error: 'Tap your card first' };
+      if (!p.stock) return { ok: false, error: 'Out of stock' };
+      if (mBalance() < p.price) return { ok: false, error: 'Not enough stars' };
+      mock.spent += p.price;
+      p.stock--;
+      mockLog(mock.name + ' claimed ' + p.title + ' -' + p.price);
+      return { ok: true };
+    }
+    if (u === '/api/admin/check') return { ok: q.pin === '2468' };
+    if (u === '/api/admin/data') {
+      return {
+        users: mock.users.map(function(u2){
+          return { id: u2.id, name: u2.name, bottles: u2.bottles, stars: u2.stars, spent: u2.spent,
+                   balance: u2.bottles * 10 + u2.stars - u2.spent };
+        }),
+        products: mock.products,
+        log: mock.log
+      };
+    }
+    if (u === '/api/admin/product') {
+      var id = Number(f.id);
+      var rec = { title: f.title, desc: f.desc, price: Number(f.price), stock: Number(f.stock),
+                  icon: f.icon || '\uD83C\uDF81', url: f.url || '' };
+      if (id >= 0 && mock.products[id]) {
+        mock.products[id] = Object.assign(mock.products[id], rec);
+        mockLog('Admin saved ' + rec.title);
+      } else {
+        if (mock.products.length >= 6) return { ok: false, error: 'Shop is full (6 items)' };
+        rec.id = mock.products.length;
+        mock.products.push(rec);
+        mockLog('Admin added ' + rec.title);
+      }
+      return { ok: true };
+    }
+    if (u === '/api/admin/delete') {
+      var delId = (body && body.id !== undefined) ? body.id : q.id;
+      mock.products = mock.products.filter(function(x){ return String(x.id) !== String(delId); });
+      mock.products.forEach(function(x, i){ x.id = i; });
+      mockLog('Admin deleted an item');
+      return { ok: true };
+    }
+    if (u === '/api/admin/reset') {
+      var uid = (body && body.uid !== undefined) ? body.uid : q.uid;
+      mock.users.forEach(function(x){ if (String(x.id) === String(uid)) { x.bottles = 0; x.stars = 0; x.spent = 0; } });
+      mockLog('Admin reset a user');
+      return { ok: true };
+    }
+    if (u === '/api/deposit') { mock.bottles = Math.min(50, mock.bottles + 1); return { ok: true }; }
+    if (u === '/api/logout') { mock.active = false; mock.quiz = { phase: 'OFF', stars: mock.quizStars }; return { ok: true }; }
+    return { ok: false, error: 'Unknown endpoint' };
+  }
+
+  // ---------------------------------------------------------------- network
+  function call(path, body){
+    if (MOCK) return Promise.resolve(mockApi(path, body));
+    var opt = body
+      ? { method: 'POST', cache: 'no-store',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: Object.keys(body).map(function(k){ return encodeURIComponent(k) + '=' + encodeURIComponent(body[k]); }).join('&') }
+      : { cache: 'no-store' };
+    return fetch(path, opt).then(function(r){
+      return r.json().catch(function(){ return {}; }).then(function(j){
+        if (!r.ok && !('ok' in j)) j.ok = false;
+        return j;
+      });
+    });
+  }
+
+  function esc(v){
+    return String(v == null ? '' : v).replace(/[&<>"']/g, function(c){
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  // ---------------------------------------------------------------- home
+  function renderHome(s){
+    var live = !!s.active;
+    var lvl = s.level || 'easy';
+
+    $('bal').textContent = live ? s.balance : 0;
+    $('state-line').textContent = live ? 'Card accepted' : (s.state === 'DENIED' ? 'Card not recognised' : 'Tap your card');
+    $('hello').textContent = live ? ('Hi, ' + (s.name || 'there')) : (s.state === 'DENIED' ? 'Not your card' : 'Tap your card');
+    $('sub').textContent = live
+      ? 'Pick a difficulty, then press START for a question.'
+      : (s.state === 'DENIED'
+          ? 'Ask your teacher to add this card.'
+          : 'Hold your card on the reader to start.');
+
+    $('s-bottles').textContent = live ? s.bottles : '\u2013';
+    $('s-stars').textContent = live ? s.stars : '\u2013';
+    $('s-left').textContent = live ? s.remaining : '\u2013';
+    $('fill').style.width = (live ? Math.min(100, s.bottles / s.goal * 100) : 0) + '%';
+    $('goal-line').textContent = !live
+      ? ('Goal: ' + s.goal + ' bottles')
+      : (s.remaining === 0 ? 'Goal complete: ' + s.bottles + ' bottles!' : s.remaining + (s.remaining === 1 ? ' bottle' : ' bottles') + ' to go');
+
+    [].forEach.call($('seg').children, function(b){
+      b.classList.toggle('on', live && b.getAttribute('data-lvl') === lvl);
+      b.disabled = !live;
+    });
+    $('lvl-note').textContent = LEVEL_TEXT[lvl] || '';
+
+    $('btn-out').classList.toggle('hidden', !live);
+    $('btn-drop').classList.toggle('hidden', !(live && s.demo));
+    $('quiz').hidden = !live;
+    renderQuiz(s, live);
+  }
+
+  function setTiles(choices){
+    var t = $('q-tiles').children;
+    for (var i = 0; i < t.length; i++) {
+      t[i].className = 'tile';
+      t[i].lastChild.textContent = choices ? choices[i] : '\u2013';
+    }
+  }
+
+  function renderQuiz(s, live){
+    var box = $('quiz');
+    if (!live) return;
+    var q = (s.quiz && s.quiz.phase) ? s.quiz : { phase: 'OFF', stars: 0, points: 5 };
+    var phase = String(q.phase).toLowerCase();
+    box.setAttribute('data-phase', phase);
+
+    if (phase === 'ask') {
+      $('q-text').textContent = q.question + ' = ?';
+      $('q-tiles').hidden = false;
+      setTiles(q.choices);
+      var left = Math.max(0, Math.ceil((q.ms || 0) / 1000));
+      $('q-timer').textContent = left + 's';
+      $('q-msg').textContent = 'Answer with A, B, C or D.';
+    } else if (phase === 'done') {
+      $('q-text').textContent = q.question + ' = ' + q.choices[q.correct];
+      $('q-tiles').hidden = false;
+      setTiles(q.choices);
+      var t = $('q-tiles').children;
+      t[q.correct].className = 'tile right';
+      if (q.picked >= 0 && q.picked !== q.correct) t[q.picked].className = 'tile wrong';
+      $('q-timer').textContent = '';
+      $('q-msg').textContent = (q.picked < 0)
+        ? 'Time is up. The answer is ' + q.choices[q.correct] + '.'
+        : (q.picked === q.correct
+            ? 'Correct! +' + (q.points || 5) + ' stars.'
+            : 'Not quite. The answer is ' + q.choices[q.correct] + '.');
+    } else {
+      $('q-text').textContent = 'Press START';
+      $('q-tiles').hidden = true;
+      $('q-timer').textContent = '';
+      $('q-msg').textContent = 'Press START on the kiosk for a question.';
+    }
+  }
+
+  // ---------------------------------------------------------------- shop
+  function renderShop(){
+    var box = $('products');
+    box.innerHTML = '';
+    if (!shop.length) {
+      box.innerHTML = '<p class="note">No items yet.</p>';
+      return;
+    }
+    var live = !!(S && S.active);
+    var bal = live ? S.balance : 0;
+
+    shop.forEach(function(p){
+      var can = live && p.stock > 0 && bal >= p.price;
+      var el = document.createElement('article');
+      el.className = 'item';
+      el.innerHTML =
+        '<div class="media">' +
+          '<span class="ic">' + esc(p.icon || '\uD83C\uDF81') + '</span>' +
+          (p.url ? '<img src="' + esc(p.url) + '" alt="" onerror="this.remove()">' : '') +
+        '</div>' +
+        '<h3>' + esc(p.title) + '</h3>' +
+        '<p class="desc">' + esc(p.desc) + '</p>' +
+        '<div class="buy">' +
+          '<span class="price">' + p.price + ' \u2605</span>' +
+          '<button class="primary small" data-claim="' + p.id + '"' + (can ? '' : ' disabled') + '>' +
+            (p.stock > 0 ? 'Claim' : 'Empty') +
+          '</button>' +
+        '</div>' +
+        '<p class="stock">' + (p.stock > 0 ? (p.stock + ' left') : 'Out of stock') + '</p>';
+      box.appendChild(el);
+    });
+
+    $('shop-sub').textContent = live
+      ? ('Your stars: ' + S.balance + '. Tap Claim to spend them.')
+      : 'Tap your card to use the shop.';
+  }
+
+  function loadShop(){
+    return call('/api/shop').then(function(list){
+      if (Array.isArray(list)) shop = list;
+      renderShop();
+    }).catch(function(){});
+  }
+
+  // ---------------------------------------------------------------- admin
+  function renderAdmin(){
+    if (!adminData) return;
+
+    var users = $('users');
+    users.innerHTML = '';
+    adminData.users.forEach(function(u){
+      var row = document.createElement('div');
+      row.className = 'person';
+      row.innerHTML =
+        '<div><div class="who">' + esc(u.name) + '</div>' +
+        '<div class="meta">' + u.bottles + ' bottles &middot; ' + u.stars + ' stars &middot; ' +
+        u.balance + ' left</div></div>' +
+        '<button class="ghost small" data-reset="' + u.id + '">Reset</button>';
+      row.querySelector('button').style.cssText = 'width:auto;padding:8px 12px;font-size:12.5px';
+      users.appendChild(row);
+    });
+
+    var items = $('a-products');
+    items.innerHTML = '';
+    adminData.products.forEach(function(p){
+      var row = document.createElement('div');
+      row.className = 'person';
+      row.innerHTML =
+        '<div><div class="who">' + esc(p.icon || '') + ' ' + esc(p.title) + '</div>' +
+        '<div class="meta">' + p.price + ' stars &middot; ' + p.stock + ' in stock</div></div>' +
+        '<div style="display:flex;gap:6px">' +
+          '<button class="ghost" data-edit="' + p.id + '">Edit</button>' +
+          '<button class="ghost" data-del="' + p.id + '">Delete</button>' +
+        '</div>';
+      [].forEach.call(row.querySelectorAll('button'), function(b){
+        b.style.cssText = 'width:auto;padding:8px 12px;font-size:12.5px';
+      });
+      items.appendChild(row);
+    });
+
+    var log = $('log');
+    log.innerHTML = '';
+    if (!adminData.log.length) {
+      log.innerHTML = '<li>No events yet.</li>';
+    } else {
+      adminData.log.forEach(function(e){
+        var li = document.createElement('li');
+        li.innerHTML = '<b>' + fmtAge(e.t) + '</b> &middot; ' + esc(e.text);
+        log.appendChild(li);
+      });
+    }
+  }
+
+  function fmtAge(sec){
+    if (sec < 60) return 'now';
+    if (sec < 3600) return Math.floor(sec / 60) + 'm ago';
+    return Math.floor(sec / 3600) + 'h ago';
+  }
+
+  function loadAdmin(){
+    return call('/api/admin/data?pin=' + encodeURIComponent(pin)).then(function(d){
+      if (d && Array.isArray(d.users)) {
+        adminData = d;
+        renderAdmin();
+      }
+    }).catch(function(){});
+  }
+
+  function fillForm(p){
+    $('f-id').value = p ? p.id : -1;
+    $('f-title').value = p ? p.title : '';
+    $('f-desc').value = p ? p.desc : '';
+    $('f-price').value = p ? p.price : 30;
+    $('f-stock').value = p ? p.stock : 5;
+    $('f-icon').value = p ? p.icon : '\uD83C\uDF81';
+    $('f-url').value = p ? p.url : '';
+    $('form-title').textContent = p ? 'Edit item' : 'Add item';
+    $('f-note').textContent = '';
+  }
+
+  // ---------------------------------------------------------------- views
+  function switchView(name){
+    view = name;
+    ['home', 'shop', 'admin'].forEach(function(v){
+      $('v-' + v).hidden = (v !== name);
+    });
+    [].forEach.call(document.querySelectorAll('.tabs button'), function(b){
+      b.classList.toggle('on', b.getAttribute('data-view') === name);
+    });
+    if (name === 'shop') loadShop();
+    if (name === 'admin' && adminData) loadAdmin();
+    window.scrollTo(0, 0);
+  }
+
+  // ---------------------------------------------------------------- events
+  document.querySelector('.tabs').addEventListener('click', function(e){
+    var b = e.target.closest('[data-view]');
+    if (b) switchView(b.getAttribute('data-view'));
+  });
+
+  $('seg').addEventListener('click', function(e){
+    var b = e.target.closest('[data-lvl]');
+    if (!b) return;
+    call('/api/level', { level: b.getAttribute('data-lvl') }).then(refresh).catch(function(){});
+  });
+
+  $('btn-out').onclick = function(){ call('/api/logout', {}).then(refresh).catch(function(){}); };
+  $('btn-drop').onclick = function(){ call('/api/deposit', {}).then(refresh).catch(function(){}); };
+
+  $('products').addEventListener('click', function(e){
+    var b = e.target.closest('[data-claim]');
+    if (!b || b.disabled) return;
+    b.disabled = true;
+    call('/api/claim', { id: b.getAttribute('data-claim') }).then(function(r){
+      if (r && r.ok === false) {
+        $('shop-sub').textContent = r.error || 'Could not claim this item.';
+        b.disabled = false;
+        return null;
+      }
+      return refresh().then(loadShop);
+    }).catch(function(){ b.disabled = false; });
+  });
+
+  $('btn-pin').onclick = function(){
+    var v = $('pin').value.trim();
+    call('/api/admin/check?pin=' + encodeURIComponent(v)).then(function(r){
+      if (r && r.ok) {
+        pin = v;
+        $('pin-err').hidden = true;
+        $('gate').hidden = true;
+        $('admin').hidden = false;
+        return loadAdmin();
+      }
+      $('pin-err').hidden = false;
+    }).catch(function(){ $('pin-err').hidden = false; });
+  };
+
+  $('pform').addEventListener('submit', function(e){
+    e.preventDefault();
+    var body = {
+      pin: pin,
+      id: $('f-id').value,
+      title: $('f-title').value.trim(),
+      desc: $('f-desc').value.trim(),
+      price: $('f-price').value,
+      stock: $('f-stock').value,
+      icon: $('f-icon').value.trim(),
+      url: $('f-url').value.trim()
+    };
+    if (!body.title) return;
+    call('/api/admin/product', body).then(function(r){
+      $('f-note').textContent = (r && r.ok === false)
+        ? (r.error || 'Could not save.')
+        : 'Saved.';
+      return loadAdmin().then(loadShop);
+    }).catch(function(){ $('f-note').textContent = 'Could not save.'; });
+  });
+
+  $('f-new').onclick = function(){ fillForm(null); };
+
+  $('a-products').addEventListener('click', function(e){
+    var ed = e.target.closest('[data-edit]');
+    var del = e.target.closest('[data-del]');
+    if (ed) {
+      var id = Number(ed.getAttribute('data-edit'));
+      var p = adminData.products.filter(function(x){ return x.id === id; })[0];
+      if (p) fillForm(p);
+      window.scrollTo(0, document.getElementById('pform').offsetTop - 20);
+    }
+    if (del) {
+      call('/api/admin/delete', { pin: pin, id: del.getAttribute('data-del') })
+        .then(function(){ return loadAdmin().then(loadShop); }).catch(function(){});
+    }
+  });
+
+  $('users').addEventListener('click', function(e){
+    var b = e.target.closest('[data-reset]');
+    if (!b) return;
+    call('/api/admin/reset', { pin: pin, uid: b.getAttribute('data-reset') })
+      .then(loadAdmin).catch(function(){});
+  });
+
+  // ---------------------------------------------------------------- poll
+  function refresh(){
+    return call('/api/status').then(function(s){
+      if (!s || typeof s.active === 'undefined') return;
+      S = s;
+      if (s.active && !lastActive) switchView('home');
+      lastActive = !!s.active;
+
+      var qs = (s.quiz && s.quiz.stars) || 0;
+      if (lastQuizStars !== null && qs > lastQuizStars && s.active) {
+        $('bal').textContent = s.balance;
+      }
+      lastQuizStars = qs;
+
+      renderHome(s);
+      if (view === 'shop') renderShop();
+    }).catch(function(){
+      $('state-line').textContent = 'Reconnecting\u2026';
+    });
+  }
+
+  fillForm(null);
+
+  if (location.pathname.replace(/\/+$/, '') === '/admin') {
+    switchView('admin');
+  } else {
+    switchView('home');
+  }
+
+  refresh();
+  loadShop();
+  setInterval(refresh, 1200);
+
+  if (MOCK) {
+    $('hello').addEventListener('click', function(){
+      mock.active = !mock.active;
+      mock.quiz = { phase: 'OFF', stars: mock.quizStars };
+      refresh();
+    });
+    setInterval(function(){
+      if (view === 'admin' && !$('admin').hidden && !mock.log.length) {
+        mockLog('Student One card tap');
+      }
+    }, 4000);
+  }
+})();
+</script>
+</body>
+</html>
