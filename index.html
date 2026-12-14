@@ -130,6 +130,30 @@ button{font-family:inherit}
 .row-note{display:flex;align-items:center;gap:9px;margin:12px 0 0;font-size:13.5px;font-weight:600;color:var(--ink)}
 .row-note input{width:18px;height:18px;accent-color:var(--pink);flex:none}
 
+/* motion: small, short, and off when the device asks for less motion */
+@keyframes viewIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes cardIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes pop{0%{transform:scale(1)}45%{transform:scale(1.1)}100%{transform:scale(1)}}
+@keyframes glowPink{from{box-shadow:0 0 0 0 rgba(216,27,114,.32)}to{box-shadow:0 0 0 12px rgba(216,27,114,0)}}
+
+html{scroll-behavior:smooth}
+.view{animation:viewIn .26s ease-out both}
+.list .person,.log li{animation:cardIn .24s ease-out both}
+.quiz[data-phase="ask"] .tile{animation:cardIn .22s ease-out both}
+.quiz[data-phase="ask"] .tile:nth-child(2){animation-delay:.04s}
+.quiz[data-phase="ask"] .tile:nth-child(3){animation-delay:.08s}
+.quiz[data-phase="ask"] .tile:nth-child(4){animation-delay:.12s}
+.tile.right,.tile.wrong{animation:pop .34s ease}
+.primary,.ghost,.seg button,.tabs button{transition:transform .12s ease,background-color .15s ease,color .15s ease}
+.primary:active,.ghost:active,.seg button:active,.tabs button:active{transform:scale(.97)}
+.primary:not(:disabled){animation:glowPink .5s ease-out}
+.track i{transition:width .5s cubic-bezier(.2,.7,.2,1)}
+
+@media (prefers-reduced-motion: reduce){
+  *{animation:none!important;transition:none!important}
+  html{scroll-behavior:auto}
+}
+
 /* tabs */
 .tabs{
   position:fixed;left:0;right:0;bottom:0;display:flex;justify-content:center;gap:4px;
@@ -274,7 +298,8 @@ button{font-family:inherit}
 
       <h2 class="h">Activity log</h2>
       <ul class="log" id="log"></ul>
-      <p class="note" id="log-note">The log holds the last 24 events. It clears when the board restarts.</p>
+      <p class="note" id="log-note">The page shows the last 24 events. The board keeps the last 64, so the CSV still has them after a restart. The date and time come from the phone or PC that opens this page.</p>
+      <button class="ghost" type="button" id="btn-csv">Download CSV</button>
 
       <h2 class="h">Hardware test</h2>
       <p class="sub">Checks the two LCDs, the card reader, the buzzer and the gate servo. You should hear two beeps and see the gate move once. The board pauses for about 3 seconds.</p>
@@ -948,6 +973,31 @@ button{font-family:inherit}
   };
 
 
+  $('btn-csv').onclick = function(){
+    if (!MOCK) {
+      location.href = '/api/admin/log.csv?pin=' + encodeURIComponent(pin);
+      return;
+    }
+    var rows = [['date', 'time', 'boot', 'seconds', 'event']];
+    var now = new Date();
+    function p2(v){ return (v < 10 ? '0' : '') + v; }
+    ((adminData && adminData.log) || []).slice().reverse().forEach(function(e){
+      var d = new Date(now.getTime() - (e.t || 0) * 1000);
+      rows.push([
+        d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()),
+        p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds()),
+        '1', String(e.t), e.text
+      ]);
+    });
+    var csv = rows.map(function(r){
+      return r.map(function(v){ return '"' + String(v).replace(/"/g, '""') + '"'; }).join(',');
+    }).join('\r\n');
+    var a = document.createElement('a');
+    a.href = 'data:text/csv;charset=utf-8,' + encodeURIComponent(csv);
+    a.download = 'mathduino-log.csv';
+    a.click();
+  };
+
   $('btn-selftest').onclick = function(){
     var b = $('btn-selftest'), note = $('selftest-note');
     function pass(v){ return v ? 'ok' : 'no'; }
@@ -1053,7 +1103,18 @@ button{font-family:inherit}
     });
   }
 
+  // The board has no clock of its own: it takes the time from this device.
+  function syncClock(){
+    if (MOCK) return;
+    call('/api/time', {
+      epoch: Math.floor(Date.now() / 1000),
+      tz: -new Date().getTimezoneOffset()
+    }).catch(function(){});
+  }
+
   fillForm(null);
+  syncClock();
+  setInterval(syncClock, 600000);
 
   if (location.pathname.replace(/\/+$/, '') === '/admin') {
     switchView('settings');
