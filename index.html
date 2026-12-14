@@ -235,6 +235,11 @@ button{font-family:inherit}
       <h2 class="h">Activity log</h2>
       <ul class="log" id="log"></ul>
       <p class="note" id="log-note">The log holds the last 24 events. It clears when the board restarts.</p>
+
+      <h2 class="h">Hardware test</h2>
+      <p class="sub">Checks the two LCDs, the card reader, the buzzer and the gate servo. You should hear two beeps and see the gate move once. The board pauses for about 3 seconds.</p>
+      <button class="primary" type="button" id="btn-selftest">Run self-test</button>
+      <p class="note" id="selftest-note">Not run yet.</p>
     </div>
   </section>
 </main>
@@ -373,6 +378,10 @@ button{font-family:inherit}
       mock.users.forEach(function(x){ if (String(x.id) === String(uid)) { x.bottles = 0; x.stars = 0; x.spent = 0; } });
       mockLog('Admin reset a user');
       return { ok: true };
+    }
+    if (u === '/api/admin/selftest') {
+      mockLog('Admin ran the self-test');
+      return { ok: true, lcd1: true, lcd2: true, rfid: true, servo: true };
     }
     if (u === '/api/deposit') { mock.bottles = Math.min(50, mock.bottles + 1); return { ok: true }; }
     if (u === '/api/logout') { mock.active = false; mock.quiz = { phase: 'OFF', stars: mock.quizStars }; return { ok: true }; }
@@ -653,6 +662,27 @@ button{font-family:inherit}
       }
       $('pin-err').hidden = false;
     }).catch(function(){ $('pin-err').hidden = false; });
+  };
+
+  $('btn-selftest').onclick = function(){
+    var b = $('btn-selftest'), note = $('selftest-note');
+    function pass(v){ return v ? 'ok' : 'no'; }
+    b.disabled = true;
+    note.textContent = 'Running...';
+    call('/api/admin/selftest', { pin: pin }).then(function(r){
+      b.disabled = false;
+      if (!r || r.ok !== true) {
+        note.textContent = (r && r.error) ? r.error : 'The test did not run.';
+        return;
+      }
+      note.textContent = 'LCD 1: ' + pass(r.lcd1) + ' | LCD 2: ' + pass(r.lcd2) +
+        ' | Reader: ' + pass(r.rfid) + ' | Servo: ' + pass(r.servo) +
+        '. Two beeps should have sounded.';
+      loadAdmin();
+    }).catch(function(){
+      b.disabled = false;
+      note.textContent = 'The board did not answer.';
+    });
   };
 
   $('pform').addEventListener('submit', function(e){
