@@ -127,6 +127,8 @@ button{font-family:inherit}
 .log{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
 .log li{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 11px;font-size:12.5px;color:var(--muted)}
 .log li b{color:var(--ink);font-weight:700}
+.row-note{display:flex;align-items:center;gap:9px;margin:12px 0 0;font-size:13.5px;font-weight:600;color:var(--ink)}
+.row-note input{width:18px;height:18px;accent-color:var(--pink);flex:none}
 
 /* tabs */
 .tabs{
@@ -161,6 +163,7 @@ button{font-family:inherit}
     </div>
     <div class="track"><i id="fill"></i></div>
     <p class="note" id="goal-line">Goal: 50 bottles</p>
+    <p class="note" id="handout-line" hidden></p>
 
     <h2 class="h">Difficulty</h2>
     <div class="seg" id="seg">
@@ -211,7 +214,7 @@ button{font-family:inherit}
     <button class="ghost" id="btn-logout">Log out</button>
     <p class="note">Log out when you leave the kiosk.</p>
 
-    <h2 class="h">Teacher access</h2>
+    <h2 class="h">Admin access</h2>
     <div id="gate">
       <p class="sub">Enter the admin PIN to manage the students and the shop.</p>
       <label class="field">PIN<input id="pin" type="password" inputmode="numeric" autocomplete="off"></label>
@@ -222,6 +225,29 @@ button{font-family:inherit}
     <div id="admin" hidden>
       <h2 class="h">Users</h2>
       <div class="list" id="users"></div>
+      <div id="undo-box" hidden>
+        <p class="note" id="undo-note"></p>
+        <button class="ghost" id="btn-undo">Undo delete</button>
+      </div>
+
+      <h2 class="h">Card settings</h2>
+      <div class="box">
+        <p class="note" id="addcard-note">Tap a new card on the reader, then type a name.</p>
+        <label class="field">Name<input id="ac-name" maxlength="16" autocomplete="off"></label>
+        <button class="primary" id="btn-addcard" disabled>Add this card</button>
+        <label class="row-note"><input type="checkbox" id="ap-on"> New cards need an admin</label>
+        <p class="err" id="ac-err" hidden></p>
+      </div>
+
+      <h2 class="h">Kiosk</h2>
+      <div class="box">
+        <p class="note" id="cm-note">Gate distance: &ndash;</p>
+        <label class="field">Bottle counts when closer than (cm)<input id="k-near" type="number" min="3" max="40" step="1"></label>
+        <button class="ghost" id="btn-near">Save distance</button>
+        <label class="row-note"><input type="checkbox" id="k-quiet"> Quiet mode (no beeps)</label>
+        <label class="row-note"><input type="checkbox" id="k-backlight"> LCD backlight on</label>
+        <p class="note" id="k-note"></p>
+      </div>
 
       <h2 class="h">Shop items</h2>
       <div class="list" id="a-products"></div>
@@ -293,6 +319,8 @@ button{font-family:inherit}
   var mock = {
     active: false, name: 'Aira', bottles: 12, quizStars: 15, spent: 0, level: 'easy',
     pending: '3F2A9C10',
+    handout: '', approval: false, quiet: false, backlight: true, near: 12, cm: 9.4,
+    undoObj: null, undoText: '',
     quiz: { phase: 'OFF', stars: 15 },
     products: [
       { id: 0, title: 'Sticker pack', desc: 'Six bottle stickers.', price: 30, stock: 8, icon: '\uD83C\uDFF7\uFE0F', url: '' },
@@ -335,6 +363,8 @@ button{font-family:inherit}
         remaining: mock.active ? Math.max(0, 50 - mock.bottles) : 50,
         demo: true, uptime: 1234, level: mock.active ? mock.level : 'easy',
         unknown: mock.pending || '', users: mock.users.length,
+        approval: mock.approval, quiet: mock.quiet, cm: mock.cm,
+        handout: mock.active ? mock.handout : '',
         quiz: mock.quiz
       };
     }
@@ -353,18 +383,24 @@ button{font-family:inherit}
       if (mBalance() < p.price) return { ok: false, error: 'Not enough stars' };
       mock.spent += p.price;
       p.stock--;
+      mock.handout = mock.handout ? (mock.handout + ', ' + p.title) : p.title;
+      var hu0 = mock.users.filter(function(x){ return x.name === mock.name; })[0] || mock.users[0];
+      if (hu0) hu0.handout = hu0.handout ? (hu0.handout + ', ' + p.title) : p.title;
+      mock.undoObj = { kind: 'claim', price: p.price, product: p.id, spent: mock.spent - p.price, name: mock.name };
+      mock.undoText = 'claim of ' + mock.name;
       mockLog(mock.name + ' claimed ' + p.title + ' -' + p.price);
       return { ok: true };
     }
     if (u === '/api/register') {
       var nm = String(f.name || q.name || '').trim();
       if (!mock.pending) return { ok: false, error: 'Tap an unknown card first' };
+      if (mock.approval) return { ok: false, error: 'an admin must add this card' };
       if (nm.length < 2) return { ok: false, error: 'name too short' };
       if (mock.users.length >= 24) return { ok: false, error: 'user list is full' };
       var newUid = mock.pending;
       mock.pending = '';
-      mock.users.push({ id: mock.users.length, name: nm, uid: newUid, bottles: 0, stars: 0, spent: 0 });
-      mock.active = true; mock.name = nm; mock.bottles = 0; mock.quizStars = 0; mock.spent = 0;
+      mock.users.push({ id: mock.users.length, name: nm, uid: newUid, bottles: 0, stars: 0, spent: 0, handout: '' });
+      mock.active = true; mock.name = nm; mock.bottles = 0; mock.quizStars = 0; mock.spent = 0; mock.handout = '';
       mockLog(nm + ' created an account for card ' + newUid);
       return { ok: true };
     }
@@ -373,11 +409,72 @@ button{font-family:inherit}
       return {
         users: mock.users.map(function(u2){
           return { id: u2.id, name: u2.name, uid: u2.uid, bottles: u2.bottles, stars: u2.stars, spent: u2.spent,
+                   handout: u2.handout || '',
                    balance: u2.bottles * 10 + u2.stars - u2.spent };
         }),
         products: mock.products,
-        log: mock.log
+        log: mock.log,
+        undo: mock.undoObj ? mock.undoText : '',
+        settings: { approval: mock.approval, quiet: mock.quiet, backlight: mock.backlight,
+                    near: mock.near, cm: mock.cm, unknown: mock.pending || '' }
       };
+    }
+    if (u === '/api/admin/settings') {
+      if ('approval' in f) mock.approval = Number(f.approval) !== 0;
+      if ('quiet' in f) mock.quiet = Number(f.quiet) !== 0;
+      if ('backlight' in f) mock.backlight = Number(f.backlight) !== 0;
+      if ('near' in f) mock.near = Number(f.near);
+      return { ok: true };
+    }
+    if (u === '/api/admin/addcard') {
+      var nm2 = String(f.name || q.name || '').trim();
+      if (!mock.pending) return { ok: false, error: 'tap a new card first' };
+      if (nm2.length < 2) return { ok: false, error: 'name too short' };
+      var cardUid = mock.pending;
+      mock.pending = '';
+      mock.users.push({ id: mock.users.length, name: nm2, uid: cardUid, bottles: 0, stars: 0, spent: 0, handout: '' });
+      mockLog('Card ' + cardUid + ' added for ' + nm2);
+      return { ok: true };
+    }
+    if (u === '/api/admin/handout') {
+      var hid = (body && body.uid !== undefined) ? body.uid : q.uid;
+      var husr = mock.users.filter(function(x){ return String(x.id) === String(hid); })[0];
+      if (!husr) return { ok: false, error: 'user not found' };
+      husr.handout = '';
+      mockLog(husr.name + ' collected the items');
+      return { ok: true };
+    }
+    if (u === '/api/admin/undo') {
+      var o = mock.undoObj;
+      if (!o) return { ok: false, error: 'nothing to undo' };
+      if (o.kind === 'user') {
+        o.user.id = mock.users.length;
+        mock.users.push(o.user);
+        mockLog('Undo: ' + o.user.name);
+      } else if (o.kind === 'reset') {
+        var ru = mock.users.filter(function(x){ return x.uid === o.uid; })[0];
+        if (!ru) return { ok: false, error: 'that card is gone' };
+        ru.bottles = o.bottles; ru.stars = o.stars; ru.spent = o.spent;
+        mockLog('Undo: ' + o.name);
+      } else {
+        mock.spent = o.spent;
+        var ip = mock.products.filter(function(x){ return String(x.id) === String(o.product); })[0];
+        if (ip) {
+          ip.stock++;
+          var strip = function(list){
+            if (!list) return '';
+            var parts = list.split(', ');
+            if (parts[parts.length - 1] === ip.title) parts.pop();
+            return parts.join(', ');
+          };
+          mock.handout = strip(mock.handout);
+          mock.users.forEach(function(x){ x.handout = strip(x.handout || ''); });
+        }
+        mockLog('Undo: ' + o.name);
+      }
+      mock.undoObj = null;
+      mock.undoText = '';
+      return { ok: true };
     }
     if (u === '/api/admin/product') {
       var id = Number(f.id);
@@ -403,8 +500,13 @@ button{font-family:inherit}
     }
     if (u === '/api/admin/reset') {
       var uid = (body && body.uid !== undefined) ? body.uid : q.uid;
-      mock.users.forEach(function(x){ if (String(x.id) === String(uid)) { x.bottles = 0; x.stars = 0; x.spent = 0; } });
-      mockLog('Admin reset a user');
+      var ruser = mock.users.filter(function(x){ return String(x.id) === String(uid); })[0];
+      if (!ruser) return { ok: false, error: 'user not found' };
+      mock.undoObj = { kind: 'reset', uid: ruser.uid, name: ruser.name,
+                       bottles: ruser.bottles, stars: ruser.stars, spent: ruser.spent };
+      mock.undoText = 'Reset of ' + ruser.name;
+      ruser.bottles = 0; ruser.stars = 0; ruser.spent = 0;
+      mockLog('Admin reset ' + ruser.name);
       return { ok: true };
     }
     if (u === '/api/admin/deleteuser') {
@@ -413,6 +515,8 @@ button{font-family:inherit}
       if (!gone) return { ok: false, error: 'user not found' };
       mock.users = mock.users.filter(function(x){ return String(x.id) !== String(du); });
       mock.users.forEach(function(x, i){ x.id = i; });
+      mock.undoObj = { kind: 'user', user: gone };
+      mock.undoText = 'deleted card ' + gone.name;
       mockLog('Admin removed ' + gone.name);
       return { ok: true };
     }
@@ -465,6 +569,8 @@ button{font-family:inherit}
     $('s-stars').textContent = live ? s.stars : '\u2013';
     $('s-left').textContent = live ? s.remaining : '\u2013';
     $('fill').style.width = (live ? Math.min(100, s.bottles / s.goal * 100) : 0) + '%';
+    $('handout-line').hidden = !(live && s.handout);
+    $('handout-line').textContent = (live && s.handout) ? ('To collect: ' + groupHandout(s.handout)) : '';
     $('goal-line').textContent = !live
       ? ('Goal: ' + s.goal + ' bottles')
       : (s.remaining === 0 ? 'Goal complete: ' + s.bottles + ' bottles!' : s.remaining + (s.remaining === 1 ? ' bottle' : ' bottles') + ' to go');
@@ -583,10 +689,12 @@ button{font-family:inherit}
       row.innerHTML =
         '<div><div class="who">' + esc(u.name) + '</div>' +
         '<div class="meta">Card <b>' + esc(u.uid || '?') + '</b> &middot; ' + u.bottles + ' bottles &middot; ' +
-        u.stars + ' stars &middot; ' + u.balance + ' left</div></div>' +
-        '<div style="display:flex;gap:6px">' +
+        u.stars + ' stars &middot; ' + u.balance + ' left</div>' +
+        (u.handout ? '<div class="meta">To collect: ' + esc(groupHandout(u.handout)) + '</div>' : '') + '</div>' +
+        '<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">' +
           '<button class="ghost" data-reset="' + u.id + '">Reset</button>' +
           '<button class="ghost" data-deluser="' + u.id + '" data-uid="' + esc(u.uid || '') + '">Delete</button>' +
+          (u.handout ? '<button class="ghost" data-handed="' + u.id + '">Handed out</button>' : '') +
         '</div>';
       [].forEach.call(row.querySelectorAll('button'), function(b){
         b.style.cssText = 'width:auto;padding:8px 12px;font-size:12.5px';
@@ -623,6 +731,33 @@ button{font-family:inherit}
         log.appendChild(li);
       });
     }
+
+    var un = adminData.undo || '';
+    $('undo-box').hidden = !un;
+    if (un) $('undo-note').textContent = 'Last change: ' + un + '. Press Undo within two minutes to take it back.';
+
+    renderKiosk();
+  }
+
+  // "Sticker pack, Sticker pack, Pencil set" -> "Sticker pack x2, Pencil set"
+  function groupHandout(text){
+    var n = {};
+    String(text || '').split(', ').forEach(function(t){ if (t) n[t] = (n[t] || 0) + 1; });
+    return Object.keys(n).map(function(t){ return t + (n[t] > 1 ? ' \u00d7' + n[t] : ''); }).join(', ');
+  }
+
+  function renderKiosk(){
+    var s = (adminData && adminData.settings) || {};
+    $('ap-on').checked = !!s.approval;
+    $('k-quiet').checked = !!s.quiet;
+    $('k-backlight').checked = !!s.backlight;
+    $('k-near').value = s.near || 12;
+    $('cm-note').textContent = 'Gate distance now: ' + ((s.cm > 0) ? (Number(s.cm).toFixed(1) + ' cm') : 'no echo');
+    var unk = s.unknown || '';
+    $('addcard-note').textContent = unk
+      ? ('Card ' + unk + ' is waiting. Type a name, then press Add this card.')
+      : 'Tap a new card on the reader, then type a name.';
+    $('btn-addcard').disabled = !unk;
   }
 
   function fmtAge(sec){
@@ -643,6 +778,13 @@ button{font-family:inherit}
   // ---------------------------------------------------------------- settings
   function renderSettings(){
     var unk = (S && S.unknown) ? S.unknown : '';
+    if (S && S.approval) {           // the admin adds every new card
+      $('su-note').textContent = unk
+        ? ('Card ' + unk + ' is waiting. An admin must add it for you.')
+        : 'New cards are added by an admin. Ask an admin to add your card.';
+      $('btn-register').disabled = true;
+      return;
+    }
     $('su-note').textContent = unk
       ? ('Card ' + unk + ' is waiting. Type a name, then press Create account.')
       : 'Tap a new card on the reader, then type your name here.';
@@ -744,6 +886,68 @@ button{font-family:inherit}
     }).catch(function(){ $('pin-err').hidden = false; });
   };
 
+  $('btn-undo').onclick = function(){
+    var b = $('btn-undo');
+    b.disabled = true;
+    call('/api/admin/undo', { pin: pin }).then(function(r){
+      b.disabled = false;
+      if (!r || r.ok !== true) {
+        $('undo-note').textContent = (r && r.error) ? r.error : 'Could not undo.';
+        return;
+      }
+      $('undo-box').hidden = true;
+      return loadAdmin();
+    }).catch(function(){
+      b.disabled = false;
+      $('undo-note').textContent = 'The board did not answer.';
+    });
+  };
+
+  $('btn-addcard').onclick = function(){
+    var b = $('btn-addcard'), err = $('ac-err');
+    var name = $('ac-name').value.trim();
+    err.hidden = true;
+    if (name.length < 2) {
+      err.textContent = 'Type a name first.';
+      err.hidden = false;
+      return;
+    }
+    b.disabled = true;
+    call('/api/admin/addcard', { pin: pin, name: name }).then(function(r){
+      b.disabled = false;
+      if (!r || r.ok !== true) {
+        err.textContent = (r && r.error) ? r.error : 'Could not add the card.';
+        err.hidden = false;
+        return;
+      }
+      $('ac-name').value = '';
+      return loadAdmin();
+    }).catch(function(){
+      b.disabled = false;
+      err.textContent = 'The board did not answer.';
+      err.hidden = false;
+    });
+  };
+
+  function kioskToggle(id, key){
+    $(id).onchange = function(){
+      var body = { pin: pin };
+      body[key] = this.checked ? 1 : 0;
+      call('/api/admin/settings', body).then(loadAdmin).catch(function(){});
+    };
+  }
+  kioskToggle('ap-on', 'approval');
+  kioskToggle('k-quiet', 'quiet');
+  kioskToggle('k-backlight', 'backlight');
+
+  $('btn-near').onclick = function(){
+    call('/api/admin/settings', { pin: pin, near: $('k-near').value }).then(function(r){
+      $('k-note').textContent = (r && r.ok === true) ? 'Saved.' : ((r && r.error) || 'Could not save.');
+      return loadAdmin();
+    }).catch(function(){ $('k-note').textContent = 'The board did not answer.'; });
+  };
+
+
   $('btn-selftest').onclick = function(){
     var b = $('btn-selftest'), note = $('selftest-note');
     function pass(v){ return v ? 'ok' : 'no'; }
@@ -806,10 +1010,20 @@ button{font-family:inherit}
   $('users').addEventListener('click', function(e){
     var b = e.target.closest('[data-reset]');
     var d = e.target.closest('[data-deluser]');
+    var h = e.target.closest('[data-handed]');
+    if (h) {
+      call('/api/admin/handout', { pin: pin, uid: h.getAttribute('data-handed') })
+        .then(loadAdmin).catch(function(){});
+      return;
+    }
     if (d) {
       var cu = d.getAttribute('data-uid') || 'this card';
-      if (!window.confirm('Remove card ' + cu + ' and all its stars? There is no undo.')) return;
-      call('/api/admin/deleteuser', { pin: pin, uid: d.getAttribute('data-deluser') })
+      var cid = d.getAttribute('data-deluser');
+      var rec = (adminData && adminData.users ? adminData.users : []).filter(function(x){
+        return String(x.id) === String(cid);
+      })[0];
+      if (!window.confirm('Remove card ' + cu + ' and all its stars? You can undo this for two minutes.')) return;
+      call('/api/admin/deleteuser', { pin: pin, uid: cid })
         .then(loadAdmin).catch(function(){});
       return;
     }
