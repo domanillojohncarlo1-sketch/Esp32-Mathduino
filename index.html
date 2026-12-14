@@ -130,6 +130,22 @@ button{font-family:inherit}
 .row-note{display:flex;align-items:center;gap:9px;margin:12px 0 0;font-size:13.5px;font-weight:600;color:var(--ink)}
 .row-note input{width:18px;height:18px;accent-color:var(--pink);flex:none}
 
+/* badges, daily note, confirm sheet */
+.badges{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 4px}
+.badge{display:inline-flex;align-items:center;gap:5px;padding:5px 9px;border-radius:99px;
+  background:#fff3f8;color:#b01560;border:1px solid #f5cfe0;font:600 12px/1 system-ui,sans-serif}
+.badge:before{content:"\2605";font-size:11px;color:#d81b72}
+
+.modal{position:fixed;inset:0;z-index:50;display:flex;align-items:flex-end;justify-content:center;
+  background:rgba(20,16,30,.45);padding:16px;animation:viewIn .18s ease-out both}
+.modal[hidden]{display:none}
+.sheet{width:100%;max-width:420px;background:#fff;border-radius:20px;padding:20px 18px 16px;
+  box-shadow:0 -8px 30px rgba(20,16,30,.22);animation:cardIn .22s ease-out both}
+.sheet .h{margin:0 0 6px}
+.sheet .sub{margin:0 0 16px}
+.sheet button{width:100%}
+.sheet .ghost{margin-top:8px}
+
 /* motion: small, short, and off when the device asks for less motion */
 @keyframes viewIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 @keyframes cardIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
@@ -188,6 +204,8 @@ html{scroll-behavior:smooth}
     <div class="track"><i id="fill"></i></div>
     <p class="note" id="goal-line">Goal: 50 bottles</p>
     <p class="note" id="handout-line" hidden></p>
+    <p class="note" id="today-line" hidden></p>
+    <div class="badges" id="badge-line" hidden></div>
 
     <h2 class="h">Difficulty</h2>
     <div class="seg" id="seg">
@@ -270,6 +288,8 @@ html{scroll-behavior:smooth}
         <button class="ghost" id="btn-near">Save distance</button>
         <label class="row-note"><input type="checkbox" id="k-quiet"> Quiet mode (no beeps)</label>
         <label class="row-note"><input type="checkbox" id="k-backlight"> LCD backlight on</label>
+        <label class="field">Daily bottle limit per card (0 = no limit)<input id="k-limit" type="number" min="0" max="99" step="1"></label>
+        <button class="ghost" id="btn-limit">Save limit</button>
         <p class="note" id="k-note"></p>
       </div>
 
@@ -315,6 +335,15 @@ html{scroll-behavior:smooth}
   <button type="button" data-view="settings">Settings</button>
 </nav>
 
+<div class="modal" id="confirm" hidden>
+  <div class="sheet">
+    <h2 class="h" id="c-title">Are you sure?</h2>
+    <p class="sub" id="c-text"></p>
+    <button class="primary" type="button" id="c-yes">Yes</button>
+    <button class="ghost" type="button" id="c-no">Cancel</button>
+  </div>
+</div>
+
 <script>window.MATHDUINO_DEMO = true;</script>
 <script>
 (function(){
@@ -339,12 +368,14 @@ html{scroll-behavior:smooth}
   var adminData = null;
   var lastActive = false;
   var lastQuizStars = null;
+  var lastBadges = '';
 
   // ---------------------------------------------------------------- mock
   var mock = {
     active: false, name: 'Aira', bottles: 12, quizStars: 15, spent: 0, level: 'easy',
     pending: '3F2A9C10',
     handout: '', approval: false, quiet: false, backlight: true, near: 12, cm: 9.4,
+    limit: 5, today: 3, best: 4,
     undoObj: null, undoText: '',
     quiz: { phase: 'OFF', stars: 15 },
     products: [
@@ -361,6 +392,16 @@ html{scroll-behavior:smooth}
   };
 
   function mBalance(){ return mock.bottles * 10 + mock.quizStars - mock.spent; }
+
+  function mBadges(){
+    var b = [];
+    if (mock.bottles >= 1)   b.push('First bottle');
+    if (mock.bottles >= 10)  b.push('10 bottles');
+    if (mock.quizStars >= 5) b.push('Quiz starter');
+    if (mock.best >= 3)      b.push('3 in a row');
+    if (mock.spent > 0)      b.push('First claim');
+    return b;
+  }
 
   function mockLog(text){
     mock.log.unshift({ t: 5, text: text });
@@ -390,6 +431,8 @@ html{scroll-behavior:smooth}
         unknown: mock.pending || '', users: mock.users.length,
         approval: mock.approval, quiet: mock.quiet, cm: mock.cm,
         handout: mock.active ? mock.handout : '',
+        limit: mock.limit, today: mock.today, best: mock.best, streak: 0,
+        badges: mock.active ? mBadges() : [],
         quiz: mock.quiz
       };
     }
@@ -425,7 +468,8 @@ html{scroll-behavior:smooth}
       var newUid = mock.pending;
       mock.pending = '';
       mock.users.push({ id: mock.users.length, name: nm, uid: newUid, bottles: 0, stars: 0, spent: 0, handout: '' });
-      mock.active = true; mock.name = nm; mock.bottles = 0; mock.quizStars = 0; mock.spent = 0; mock.handout = '';
+      mock.active = true; mock.name = nm; mock.bottles = 3; mock.quizStars = 15; mock.spent = 0; mock.handout = '';
+      mock.today = 3; mock.best = 4;
       mockLog(nm + ' created an account for card ' + newUid);
       return { ok: true };
     }
@@ -435,13 +479,15 @@ html{scroll-behavior:smooth}
         users: mock.users.map(function(u2){
           return { id: u2.id, name: u2.name, uid: u2.uid, bottles: u2.bottles, stars: u2.stars, spent: u2.spent,
                    handout: u2.handout || '',
+                   today: (u2.name === mock.name) ? mock.today : 0,
+                   badges: (u2.name === mock.name) ? mBadges() : [],
                    balance: u2.bottles * 10 + u2.stars - u2.spent };
         }),
         products: mock.products,
         log: mock.log,
         undo: mock.undoObj ? mock.undoText : '',
         settings: { approval: mock.approval, quiet: mock.quiet, backlight: mock.backlight,
-                    near: mock.near, cm: mock.cm, unknown: mock.pending || '' }
+                    near: mock.near, limit: mock.limit, cm: mock.cm, unknown: mock.pending || '' }
       };
     }
     if (u === '/api/admin/settings') {
@@ -449,6 +495,7 @@ html{scroll-behavior:smooth}
       if ('quiet' in f) mock.quiet = Number(f.quiet) !== 0;
       if ('backlight' in f) mock.backlight = Number(f.backlight) !== 0;
       if ('near' in f) mock.near = Number(f.near);
+      if ('limit' in f) mock.limit = Math.max(0, Math.min(99, Number(f.limit) || 0));
       return { ok: true };
     }
     if (u === '/api/admin/addcard') {
@@ -531,6 +578,7 @@ html{scroll-behavior:smooth}
                        bottles: ruser.bottles, stars: ruser.stars, spent: ruser.spent };
       mock.undoText = 'Reset of ' + ruser.name;
       ruser.bottles = 0; ruser.stars = 0; ruser.spent = 0;
+      if (ruser.name === mock.name) { mock.today = 0; mock.best = 0; }
       mockLog('Admin reset ' + ruser.name);
       return { ok: true };
     }
@@ -596,6 +644,25 @@ html{scroll-behavior:smooth}
     $('fill').style.width = (live ? Math.min(100, s.bottles / s.goal * 100) : 0) + '%';
     $('handout-line').hidden = !(live && s.handout);
     $('handout-line').textContent = (live && s.handout) ? ('To collect: ' + groupHandout(s.handout)) : '';
+
+    var bg = (live && Array.isArray(s.badges)) ? s.badges : [];
+    var badgeKey = bg.join('|');
+    if (badgeKey !== lastBadges) {          // the poll runs every 1.2 s; redraw only on change
+      lastBadges = badgeKey;
+      $('badge-line').innerHTML = bg.map(function(b){ return '<span class="badge">' + esc(b) + '</span>'; }).join('');
+      $('badge-line').hidden = !bg.length;
+    }
+
+    if (live && s.limit > 0) {
+      var today = s.today || 0;
+      var leftToday = Math.max(0, s.limit - today);
+      $('today-line').hidden = false;
+      $('today-line').textContent = leftToday > 0
+        ? ('Today: ' + today + ' of ' + s.limit + ' bottles. ' + leftToday + ' left today.')
+        : ('Today: ' + today + ' of ' + s.limit + ' bottles. Daily limit reached. Come back tomorrow.');
+    } else {
+      $('today-line').hidden = true;
+    }
     $('goal-line').textContent = !live
       ? ('Goal: ' + s.goal + ' bottles')
       : (s.remaining === 0 ? 'Goal complete: ' + s.bottles + ' bottles!' : s.remaining + (s.remaining === 1 ? ' bottle' : ' bottles') + ' to go');
@@ -715,6 +782,11 @@ html{scroll-behavior:smooth}
         '<div><div class="who">' + esc(u.name) + '</div>' +
         '<div class="meta">Card <b>' + esc(u.uid || '?') + '</b> &middot; ' + u.bottles + ' bottles &middot; ' +
         u.stars + ' stars &middot; ' + u.balance + ' left</div>' +
+        (((adminData.settings && adminData.settings.limit) || (u.badges && u.badges.length))
+          ? '<div class="meta">Today: ' + (u.today || 0) + ' bottles' +
+            ((adminData.settings && adminData.settings.limit) ? (' of ' + adminData.settings.limit) : '') +
+            ((u.badges && u.badges.length) ? (' &middot; ' + u.badges.length + ' badges') : '') + '</div>'
+          : '') +
         (u.handout ? '<div class="meta">To collect: ' + esc(groupHandout(u.handout)) + '</div>' : '') + '</div>' +
         '<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">' +
           '<button class="ghost" data-reset="' + u.id + '">Reset</button>' +
@@ -777,6 +849,7 @@ html{scroll-behavior:smooth}
     $('k-quiet').checked = !!s.quiet;
     $('k-backlight').checked = !!s.backlight;
     $('k-near').value = s.near || 12;
+    $('k-limit').value = (s.limit === undefined ? 0 : s.limit);
     $('cm-note').textContent = 'Gate distance now: ' + ((s.cm > 0) ? (Number(s.cm).toFixed(1) + ' cm') : 'no echo');
     var unk = s.unknown || '';
     $('addcard-note').textContent = unk
@@ -883,11 +956,47 @@ html{scroll-behavior:smooth}
   };
   $('btn-drop').onclick = function(){ call('/api/deposit', {}).then(refresh).catch(function(){}); };
 
+  var confirmYes = null;
+
+  function closeConfirm(){
+    $('confirm').hidden = true;
+    confirmYes = null;
+  }
+
+  function askConfirm(title, text, onYes){
+    $('c-title').textContent = title;
+    $('c-text').textContent = text;
+    confirmYes = onYes;
+    $('confirm').hidden = false;
+  }
+
+  $('c-yes').onclick = function(){
+    var go = confirmYes;
+    closeConfirm();
+    if (go) go();
+  };
+  $('c-no').onclick = closeConfirm;
+  $('confirm').addEventListener('click', function(e){
+    if (e.target === $('confirm')) closeConfirm();   // tap the dark area to cancel
+  });
+
   $('products').addEventListener('click', function(e){
     var b = e.target.closest('[data-claim]');
     if (!b || b.disabled) return;
+    var id = b.getAttribute('data-claim');
+    var p = shop.filter(function(x){ return String(x.id) === String(id); })[0];
+    if (!p) return;
+
+    askConfirm(
+      'Exchange ' + p.price + ' stars?',
+      'Are you sure you want to exchange your points for "' + p.title + '"?',
+      function(){ doClaim(b, id); }
+    );
+  });
+
+  function doClaim(b, id){
     b.disabled = true;
-    call('/api/claim', { id: b.getAttribute('data-claim') }).then(function(r){
+    call('/api/claim', { id: id }).then(function(r){
       if (r && r.ok === false) {
         $('shop-sub').textContent = r.error || 'Could not claim this item.';
         b.disabled = false;
@@ -895,7 +1004,7 @@ html{scroll-behavior:smooth}
       }
       return refresh().then(loadShop);
     }).catch(function(){ b.disabled = false; });
-  });
+  }
 
   $('btn-pin').onclick = function(){
     var v = $('pin').value.trim();
@@ -969,6 +1078,13 @@ html{scroll-behavior:smooth}
     call('/api/admin/settings', { pin: pin, near: $('k-near').value }).then(function(r){
       $('k-note').textContent = (r && r.ok === true) ? 'Saved.' : ((r && r.error) || 'Could not save.');
       return loadAdmin();
+    }).catch(function(){ $('k-note').textContent = 'The board did not answer.'; });
+  };
+
+  $('btn-limit').onclick = function(){
+    call('/api/admin/settings', { pin: pin, limit: $('k-limit').value }).then(function(r){
+      $('k-note').textContent = (r && r.ok === true) ? 'Daily limit saved.' : ((r && r.error) || 'Could not save.');
+      return refresh().then(loadAdmin);
     }).catch(function(){ $('k-note').textContent = 'The board did not answer.'; });
   };
 
