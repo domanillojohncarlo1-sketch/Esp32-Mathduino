@@ -110,6 +110,7 @@ button{font-family:inherit}
 .stock{font-size:11.5px;color:var(--muted);margin-top:6px}
 
 /* admin */
+.box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px}
 .field{display:block;margin-bottom:10px;font-size:12px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;color:var(--muted)}
 .field input{
   display:block;width:100%;margin-top:5px;padding:11px 12px;font:inherit;font-size:15px;font-weight:500;
@@ -182,7 +183,6 @@ button{font-family:inherit}
     </section>
 
     <div class="row">
-      <button class="ghost" id="btn-out" hidden>Log out</button>
       <button class="ghost" id="btn-drop" hidden>Drop bottle</button>
     </div>
   </section>
@@ -194,12 +194,26 @@ button{font-family:inherit}
     <div class="grid" id="products"></div>
   </section>
 
-  <!-- ADMIN -->
-  <section class="view" id="v-admin" hidden>
-    <h1>Admin</h1>
+  <!-- SETTINGS -->
+  <section class="view" id="v-settings" hidden>
+    <h1>Settings</h1>
+    <p class="sub" id="set-sub">Your card, your account and the kiosk controls.</p>
 
+    <h2 class="h">Your account</h2>
+    <div class="box">
+      <p class="note" id="su-note">Tap a new card on the reader, then type your name here.</p>
+      <label class="field">Name<input id="su-name" maxlength="16" autocomplete="off" placeholder="Your name"></label>
+      <button class="primary" id="btn-register" disabled>Create account</button>
+      <p class="err" id="su-err" hidden></p>
+    </div>
+
+    <h2 class="h">Session</h2>
+    <button class="ghost" id="btn-logout">Log out</button>
+    <p class="note">Log out when you leave the kiosk.</p>
+
+    <h2 class="h">Teacher access</h2>
     <div id="gate">
-      <p class="sub">Enter the admin PIN.</p>
+      <p class="sub">Enter the admin PIN to manage the students and the shop.</p>
       <label class="field">PIN<input id="pin" type="password" inputmode="numeric" autocomplete="off"></label>
       <button class="primary" id="btn-pin">Unlock</button>
       <p class="err" id="pin-err" hidden>Wrong PIN.</p>
@@ -247,7 +261,7 @@ button{font-family:inherit}
 <nav class="tabs">
   <button type="button" data-view="home" class="on">Home</button>
   <button type="button" data-view="shop">Shop</button>
-  <button type="button" data-view="admin">Admin</button>
+  <button type="button" data-view="settings">Settings</button>
 </nav>
 
 <script>window.MATHDUINO_DEMO = true;</script>
@@ -278,6 +292,7 @@ button{font-family:inherit}
   // ---------------------------------------------------------------- mock
   var mock = {
     active: false, name: 'Aira', bottles: 12, quizStars: 15, spent: 0, level: 'easy',
+    pending: '3F2A9C10',
     quiz: { phase: 'OFF', stars: 15 },
     products: [
       { id: 0, title: 'Sticker pack', desc: 'Six bottle stickers.', price: 30, stock: 8, icon: '\uD83C\uDFF7\uFE0F', url: '' },
@@ -286,8 +301,8 @@ button{font-family:inherit}
       { id: 3, title: 'Notebook', desc: 'A5 notebook for maths.', price: 150, stock: 1, icon: '\uD83D\uDCD2', url: '' }
     ],
     users: [
-      { id: 0, name: 'Student One', bottles: 12, stars: 15, spent: 0 },
-      { id: 1, name: 'Admin', bottles: 3, stars: 5, spent: 30 }
+      { id: 0, name: 'Student One', uid: 'AABBCCDD', bottles: 12, stars: 15, spent: 0 },
+      { id: 1, name: 'Admin', uid: '11223344', bottles: 3, stars: 5, spent: 30 }
     ],
     log: []
   };
@@ -319,6 +334,7 @@ button{font-family:inherit}
         per: 10, goal: 50,
         remaining: mock.active ? Math.max(0, 50 - mock.bottles) : 50,
         demo: true, uptime: 1234, level: mock.active ? mock.level : 'easy',
+        unknown: mock.pending || '', users: mock.users.length,
         quiz: mock.quiz
       };
     }
@@ -340,11 +356,23 @@ button{font-family:inherit}
       mockLog(mock.name + ' claimed ' + p.title + ' -' + p.price);
       return { ok: true };
     }
+    if (u === '/api/register') {
+      var nm = String(f.name || q.name || '').trim();
+      if (!mock.pending) return { ok: false, error: 'Tap an unknown card first' };
+      if (nm.length < 2) return { ok: false, error: 'name too short' };
+      if (mock.users.length >= 24) return { ok: false, error: 'user list is full' };
+      var newUid = mock.pending;
+      mock.pending = '';
+      mock.users.push({ id: mock.users.length, name: nm, uid: newUid, bottles: 0, stars: 0, spent: 0 });
+      mock.active = true; mock.name = nm; mock.bottles = 0; mock.quizStars = 0; mock.spent = 0;
+      mockLog(nm + ' created an account for card ' + newUid);
+      return { ok: true };
+    }
     if (u === '/api/admin/check') return { ok: q.pin === '2468' };
     if (u === '/api/admin/data') {
       return {
         users: mock.users.map(function(u2){
-          return { id: u2.id, name: u2.name, bottles: u2.bottles, stars: u2.stars, spent: u2.spent,
+          return { id: u2.id, name: u2.name, uid: u2.uid, bottles: u2.bottles, stars: u2.stars, spent: u2.spent,
                    balance: u2.bottles * 10 + u2.stars - u2.spent };
         }),
         products: mock.products,
@@ -377,6 +405,15 @@ button{font-family:inherit}
       var uid = (body && body.uid !== undefined) ? body.uid : q.uid;
       mock.users.forEach(function(x){ if (String(x.id) === String(uid)) { x.bottles = 0; x.stars = 0; x.spent = 0; } });
       mockLog('Admin reset a user');
+      return { ok: true };
+    }
+    if (u === '/api/admin/deleteuser') {
+      var du = (body && body.uid !== undefined) ? body.uid : q.uid;
+      var gone = mock.users.filter(function(x){ return String(x.id) === String(du); })[0];
+      if (!gone) return { ok: false, error: 'user not found' };
+      mock.users = mock.users.filter(function(x){ return String(x.id) !== String(du); });
+      mock.users.forEach(function(x, i){ x.id = i; });
+      mockLog('Admin removed ' + gone.name);
       return { ok: true };
     }
     if (u === '/api/admin/selftest') {
@@ -421,7 +458,7 @@ button{font-family:inherit}
     $('sub').textContent = live
       ? 'Pick a difficulty, then press START for a question.'
       : (s.state === 'DENIED'
-          ? 'Ask your teacher to add this card.'
+          ? 'This card is new. Open Settings and type your name to create an account.'
           : 'Hold your card on the reader to start.');
 
     $('s-bottles').textContent = live ? s.bottles : '\u2013';
@@ -438,10 +475,10 @@ button{font-family:inherit}
     });
     $('lvl-note').textContent = LEVEL_TEXT[lvl] || '';
 
-    $('btn-out').classList.toggle('hidden', !live);
     $('btn-drop').classList.toggle('hidden', !(live && s.demo));
     $('quiz').hidden = !live;
     renderQuiz(s, live);
+    renderSettings();
   }
 
   function setTiles(choices){
@@ -537,15 +574,23 @@ button{font-family:inherit}
 
     var users = $('users');
     users.innerHTML = '';
+    if (!adminData.users.length) {
+      users.innerHTML = '<p class="note">No cards yet. A student can create one in Your account.</p>';
+    }
     adminData.users.forEach(function(u){
       var row = document.createElement('div');
       row.className = 'person';
       row.innerHTML =
         '<div><div class="who">' + esc(u.name) + '</div>' +
-        '<div class="meta">' + u.bottles + ' bottles &middot; ' + u.stars + ' stars &middot; ' +
-        u.balance + ' left</div></div>' +
-        '<button class="ghost small" data-reset="' + u.id + '">Reset</button>';
-      row.querySelector('button').style.cssText = 'width:auto;padding:8px 12px;font-size:12.5px';
+        '<div class="meta">Card <b>' + esc(u.uid || '?') + '</b> &middot; ' + u.bottles + ' bottles &middot; ' +
+        u.stars + ' stars &middot; ' + u.balance + ' left</div></div>' +
+        '<div style="display:flex;gap:6px">' +
+          '<button class="ghost" data-reset="' + u.id + '">Reset</button>' +
+          '<button class="ghost" data-deluser="' + u.id + '" data-uid="' + esc(u.uid || '') + '">Delete</button>' +
+        '</div>';
+      [].forEach.call(row.querySelectorAll('button'), function(b){
+        b.style.cssText = 'width:auto;padding:8px 12px;font-size:12.5px';
+      });
       users.appendChild(row);
     });
 
@@ -595,6 +640,15 @@ button{font-family:inherit}
     }).catch(function(){});
   }
 
+  // ---------------------------------------------------------------- settings
+  function renderSettings(){
+    var unk = (S && S.unknown) ? S.unknown : '';
+    $('su-note').textContent = unk
+      ? ('Card ' + unk + ' is waiting. Type a name, then press Create account.')
+      : 'Tap a new card on the reader, then type your name here.';
+    $('btn-register').disabled = !unk;
+  }
+
   function fillForm(p){
     $('f-id').value = p ? p.id : -1;
     $('f-title').value = p ? p.title : '';
@@ -610,14 +664,14 @@ button{font-family:inherit}
   // ---------------------------------------------------------------- views
   function switchView(name){
     view = name;
-    ['home', 'shop', 'admin'].forEach(function(v){
+    ['home', 'shop', 'settings'].forEach(function(v){
       $('v-' + v).hidden = (v !== name);
     });
     [].forEach.call(document.querySelectorAll('.tabs button'), function(b){
       b.classList.toggle('on', b.getAttribute('data-view') === name);
     });
     if (name === 'shop') loadShop();
-    if (name === 'admin' && adminData) loadAdmin();
+    if (name === 'settings' && adminData) loadAdmin();
     window.scrollTo(0, 0);
   }
 
@@ -633,7 +687,33 @@ button{font-family:inherit}
     call('/api/level', { level: b.getAttribute('data-lvl') }).then(refresh).catch(function(){});
   });
 
-  $('btn-out').onclick = function(){ call('/api/logout', {}).then(refresh).catch(function(){}); };
+  $('btn-logout').onclick = function(){ call('/api/logout', {}).then(refresh).catch(function(){}); };
+
+  $('btn-register').onclick = function(){
+    var b = $('btn-register'), note = $('su-note'), err = $('su-err');
+    var name = $('su-name').value.trim();
+    err.hidden = true;
+    if (name.length < 2) {
+      err.textContent = 'Type your name first.';
+      err.hidden = false;
+      return;
+    }
+    b.disabled = true;
+    call('/api/register', { name: name }).then(function(r){
+      if (!r || r.ok !== true) {
+        err.textContent = (r && r.error) ? r.error : 'Could not create the account.';
+        err.hidden = false;
+        b.disabled = false;
+        return;
+      }
+      $('su-name').value = '';
+      return refresh();
+    }).catch(function(){
+      b.disabled = false;
+      err.textContent = 'The board did not answer.';
+      err.hidden = false;
+    });
+  };
   $('btn-drop').onclick = function(){ call('/api/deposit', {}).then(refresh).catch(function(){}); };
 
   $('products').addEventListener('click', function(e){
@@ -725,6 +805,14 @@ button{font-family:inherit}
 
   $('users').addEventListener('click', function(e){
     var b = e.target.closest('[data-reset]');
+    var d = e.target.closest('[data-deluser]');
+    if (d) {
+      var cu = d.getAttribute('data-uid') || 'this card';
+      if (!window.confirm('Remove card ' + cu + ' and all its stars? There is no undo.')) return;
+      call('/api/admin/deleteuser', { pin: pin, uid: d.getAttribute('data-deluser') })
+        .then(loadAdmin).catch(function(){});
+      return;
+    }
     if (!b) return;
     call('/api/admin/reset', { pin: pin, uid: b.getAttribute('data-reset') })
       .then(loadAdmin).catch(function(){});
@@ -754,7 +842,7 @@ button{font-family:inherit}
   fillForm(null);
 
   if (location.pathname.replace(/\/+$/, '') === '/admin') {
-    switchView('admin');
+    switchView('settings');
   } else {
     switchView('home');
   }
@@ -770,7 +858,7 @@ button{font-family:inherit}
       refresh();
     });
     setInterval(function(){
-      if (view === 'admin' && !$('admin').hidden && !mock.log.length) {
+      if (view === 'settings' && !$('admin').hidden && !mock.log.length) {
         mockLog('Student One card tap');
       }
     }, 4000);
